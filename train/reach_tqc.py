@@ -23,7 +23,6 @@ print(f"Using CUDA device: {torch.cuda.get_device_name(0)}")
 def sample_hypeparams(trail):
     params = {}
     policy_params = {}
-    # params["n_steps"] = trail.suggest_int("n_steps", 2048, 14336)
     params["buffer_size"] = trail.suggest_categorical("buffer_size", [50_000, 100_000, 250_000, 500_000])
     params["learning_rate"] = trail.suggest_float("learning_rate", 1e-5, 3e-4, log=True)
     params["batch_size"] = trail.suggest_categorical("batch_size", [128, 258, 512])
