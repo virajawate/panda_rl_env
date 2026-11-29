@@ -1,7 +1,9 @@
+
 import argparse
 import json
+import joblib
 from pathlib import Path
-
+import time
 import gymnasium as gym
 import numpy as np
 import panda_gym  # Registers Panda environments.
@@ -9,13 +11,12 @@ from sb3_contrib import TQC
 from stable_baselines3 import HerReplayBuffer
 from stable_baselines3.common.env_util import make_vec_env
 
-
 ROOT = Path(__file__).resolve().parent.parent
 ENV_ID = "PandaReachDense-v3"
 DEFAULT_PARAMS = (
     ROOT / "logs" / "best_trials" / "PandaReachDense-v3_20260927_124530_591135.npz"
 )
-DEFAULT_MODEL = ROOT / "trained_models" / "panda_reach_tqc.zip"
+DEFAULT_MODEL = ROOT / "trained_models" / "panda_reach_tqc.pickle"
 
 
 def load_best_params(path):
@@ -37,8 +38,8 @@ def load_best_params(path):
 
 
 def train(params_path, model_path, timesteps):
-    if model_path.suffix != ".zip":
-        raise ValueError("The model path must end in .zip")
+    if model_path.suffix not in [".zip", ".pickle"]:
+        raise ValueError("The model path must end in .zip or .pickle")
     if model_path.exists():
         raise FileExistsError(f"Model already exists: {model_path}")
     params = load_best_params(params_path)
@@ -54,7 +55,12 @@ def train(params_path, model_path, timesteps):
         )
         model.learn(total_timesteps=timesteps)
         model_path.parent.mkdir(parents=True, exist_ok=True)
-        model.save(str(model_path))
+        
+        if model_path.suffix == ".pickle":
+            model.env = None
+            joblib.dump(model, model_path)
+            model.save(str(model_path))
+        
         print(f"Saved trained model to {model_path}")
     finally:
         env.close()
@@ -63,7 +69,12 @@ def train(params_path, model_path, timesteps):
 def infer(model_path, episodes, render):
     env = gym.make(ENV_ID, render_mode="human" if render else "rgb_array")
     try:
-        model = TQC.load(str(model_path), env=env, device="auto")
+        if model_path.suffix == ".pickle":
+            model = joblib.load(model_path)
+            model.env = env
+        else:
+            model = TQC.load(str(model_path), env=env, device="auto")
+        
         for episode in range(episodes):
             observation, _ = env.reset()
             terminated = truncated = False
@@ -72,6 +83,8 @@ def infer(model_path, episodes, render):
                 action, _ = model.predict(observation, deterministic=True)
                 observation, reward, terminated, truncated, info = env.step(action)
                 total_reward += reward
+                env.render()
+                time.sleep(0.15)
             print(
                 f"Episode {episode + 1}: reward={total_reward:.3f}, "
                 f"success={info.get('is_success', 'unknown')}"
