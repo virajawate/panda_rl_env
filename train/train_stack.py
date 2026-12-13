@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import gymnasium as gym
+from gymnasium import spaces
 import numpy as np
 import optuna as opt
 import panda_gym
@@ -14,18 +15,19 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import VecNormalize
 from stable_baselines3.common.evaluation import evaluate_policy
 
-ENV_ID = "PandaStackDense-v3"
-param_dir = os.path.join(os.path.curdir, "tuned_params", "RPPO", )
+ENV_ID = "PandaStackJoints-v3"
+param_dir = os.path.join(os.path.curdir, "tuned_params", "RPPO")
+tensorlog_dir = os.path.join(os.path.curdir, "tensor_logs")
 def sample_params(trail):
     params = {}
     # Core PPO parameters
-    params["learning_rate"] = trail.suggest_float("learning_rate", 1e-5, 1e-3, log=True)
-    params["n_steps"] = trail.suggest_int("n_steps", 128, 2048)
-    params["batch_size"] = trail.suggest_categorical("batch_size", (32, 64, 128, 256))
-    params["n_epochs"] = trail.suggest_int("n_epochs", 3, 20)
+    params["learning_rate"] = trail.suggest_float("learning_rate", 1e-4, 1e-2, log=True)
+    params["n_steps"] = trail.suggest_int("n_steps", 1024, 1024*5)
+    params["batch_size"] = trail.suggest_categorical("batch_size", (512, 1024, 1024*3, 1024*5))
+    params["n_epochs"] = trail.suggest_int("n_epochs", 20, 100)
     
     # Gamma and GAE lambda
-    params["gamma"] = trail.suggest_float("gamma", 0.9, 0.9999)
+    params["gamma"] = trail.suggest_float("gamma", 0.8, 0.9999)
     params["gae_lambda"] = trail.suggest_float("gae_lambda", 0.9, 0.99)
     
     # Clipping and regularization
@@ -62,7 +64,7 @@ def tunning_env(trail):
         
         print("Step 2: Checking observation space...")
         # Check if observation is Dict or Box
-        from gymnasium import spaces
+        
         sample_env = env.envs[0]
         obs_space = sample_env.observation_space
         print(f"  Observation space type: {type(obs_space)}")
@@ -92,7 +94,8 @@ def tunning_env(trail):
             env=env,
             policy_kwargs=policy_kwargs,
             **params,
-            verbose=1
+            tensorboard_log=tensorlog_dir,
+            verbose=2
         )
         print("✓ Model created successfully")
         
@@ -119,7 +122,7 @@ def tunning_env(trail):
 def tunning():
     try:
         hyp_tune = opt.create_study(direction="maximize")
-        hyp_tune.optimize(tunning_env, n_trials=1, n_jobs=1, show_progress_bar=True, gc_after_trial=True)
+        hyp_tune.optimize(tunning_env, n_trials=12, n_jobs=4, show_progress_bar=True, gc_after_trial=True)
         np.save(param_dir, hyp_tune)
     except Exception as ex:
         print("-"*50)
